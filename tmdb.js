@@ -21,7 +21,7 @@ const MIN_VOTE_COUNT = 500;
 const TOP_RATED_MIN_VOTE_COUNT = 1000;
 
 // Deck composition: 70% top-rated, 30% popular.
-const POOL_SIZE = 150;
+const POOL_SIZE = 25; // only 25 movies will suffice for now
 const TOP_RATED_SHARE = 0.7;
 
 // Each page holds 20 movies. Fetch a few extra pages so filtered candidates

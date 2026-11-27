@@ -1,12 +1,12 @@
-// Entry point and game loop. Step 5 plays from a hardcoded deck so the game
-// works without network access; step 6 swaps in the TMDB pool.
+// Entry point and game loop. A fresh deck is fetched from TMDB at startup,
+// then played through the readline interface.
 
 const readline = require("node:readline");
 const { stdin: input, stdout: output } = require("node:process");
 
 const { createDeck, drawCard, insertAt, isCorrectSlot } = require("./game.js");
 const { renderRound, renderResult, renderTimeline } = require("./ui.js");
-const demoDeck = require("./demo-deck.js");
+const { fetchMoviePool } = require("./tmdb.js");
 
 const RULES = [
   "Read the plot, then type the number of the slot where the movie",
@@ -80,14 +80,39 @@ async function askForSlot(lines, renderedRound, slotCount) {
   }
 }
 
-async function play(lines) {
-  const deck = createDeck(demoDeck);
-  const startingCard = drawCard(deck);
+// One retry covers transient network blips and TMDB hiccups without making a
+// broken token feel like a hang.
+async function loadPool() {
+  try {
+    return await fetchMoviePool();
+  } catch (err) {
+    console.log(`Deck fetch failed (${err.message}). Retrying once...\n`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return fetchMoviePool();
+  }
+}
 
-  if (!startingCard) {
-    console.log("The deck is empty, nothing to play.");
+async function play(lines) {
+  console.log("Shuffling a fresh deck from TMDB...\n");
+
+  let pool;
+  try {
+    pool = await loadPool();
+  } catch (err) {
+    console.error(`Could not build the deck: ${err.message}`);
+    console.error("Check API_READ_ACCESS_TOKEN in .env and your connection, then try again.");
+    process.exitCode = 1;
     return;
   }
+
+  if (pool.length < 2) {
+    console.error(`TMDB returned only ${pool.length} usable movie(s). Try again in a moment.`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const deck = createDeck(pool);
+  const startingCard = drawCard(deck);
 
   const start = await nextLine(lines, renderIntro(startingCard));
   if (start === null || isQuit(start)) {
