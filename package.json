@@ -1,0 +1,14 @@
+{
+  "name": "movie-timeline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read a plot summary, then guess where the movie's release year fits on your timeline.",
+  "scripts": {
+    "start": "node --env-file=.env timeline.js",
+    "deck": "node --env-file=.env tmdb.js",
+    "search": "node --env-file=.env tmdb.js --search"
+  },
+  "engines": {
+    "node": ">=20.6"
+  }
+}
