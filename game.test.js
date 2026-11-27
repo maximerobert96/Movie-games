@@ -1,7 +1,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { createDeck, drawCard, insertAt, isCorrectSlot } = require("./game.js");
+const {
+  createDeck,
+  drawCard,
+  findCorrectSlot,
+  insertAt,
+  isCorrectSlot,
+} = require("./game.js");
 
 function card(year, title = `Movie ${year}`) {
   return { id: `${title}-${year}`, title, year, overview: "A plot." };
@@ -95,6 +101,22 @@ test("isCorrectSlot matches 'the resulting timeline is sorted' for every slot", 
           `timeline [${years}] + ${year} at slot ${slot}`
         );
       }
+
+      // findCorrectSlot must return a correct slot, and the leftmost one:
+      // every earlier slot has to be wrong.
+      const correctSlot = findCorrectSlot(timeline, movie);
+      assert.equal(
+        isCorrectSlot(timeline, correctSlot, movie),
+        true,
+        `findCorrectSlot [${years}] + ${year} returned ${correctSlot}`
+      );
+      for (let earlier = 1; earlier < correctSlot; earlier++) {
+        assert.equal(
+          isCorrectSlot(timeline, earlier, movie),
+          false,
+          `findCorrectSlot [${years}] + ${year} skipped earlier slot ${earlier}`
+        );
+      }
     }
   }
 });
@@ -112,6 +134,16 @@ test("the worked example from the design: 2001, then 2004, then 2003", () => {
   // Kill Bill (2003) belongs in the middle; before 2001 and after 2004 are
   // both wrong.
   assert.deepEqual(validSlots(timeline, 2003), [2]);
+});
+
+test("findCorrectSlot points at the leftmost correct slot", () => {
+  const timeline = [card(2001, "A"), card(2004, "B"), card(2004, "C")];
+
+  assert.equal(findCorrectSlot(timeline, card(1998)), 1);
+  assert.equal(findCorrectSlot(timeline, card(2001)), 1);
+  assert.equal(findCorrectSlot(timeline, card(2002)), 2);
+  assert.equal(findCorrectSlot(timeline, card(2004)), 2);
+  assert.equal(findCorrectSlot(timeline, card(2007)), 4);
 });
 
 // --- insertAt --------------------------------------------------------------

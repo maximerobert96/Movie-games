@@ -45,6 +45,18 @@ function isCorrectSlot(timeline, slot, movie) {
   return (!before || before.year <= movie.year) && (!after || movie.year <= after.year);
 }
 
+// The leftmost slot that would keep the timeline sorted. For a year that
+// already exists this points just before the first card of that year; any slot
+// inside the tie block is still a correct guess, this is only used for
+// feedback text and tests.
+function findCorrectSlot(timeline, movie) {
+  assertTimeline(timeline);
+  assertMovie(movie);
+
+  const index = timeline.findIndex((card) => card.year >= movie.year);
+  return index === -1 ? timeline.length + 1 : index + 1;
+}
+
 // Returns a new timeline with `movie` inserted at `slot`; the input is not
 // modified. Callers are expected to check isCorrectSlot first, so a card can
 // only be added on a correct guess (and keeps the player's chosen order inside
@@ -77,6 +89,7 @@ function drawCard(deck) {
 
 module.exports = {
   isCorrectSlot,
+  findCorrectSlot,
   insertAt,
   createDeck,
   drawCard,

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node --env-file=.env timeline.js",
     "test": "node --test",
+    "ui": "node ui.js",
     "deck": "node --env-file=.env tmdb.js",
     "search": "node --env-file=.env tmdb.js --search"
   },
