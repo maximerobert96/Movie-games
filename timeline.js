@@ -37,6 +37,11 @@ function renderIntro(startingCard) {
   ].join("\n");
 }
 
+function quitMessage(score, rounds) {
+  if (rounds === 0) return "No rounds completed. Bye.";
+  return `You scored ${score} of ${rounds}. Bye.`;
+}
+
 function renderFinalScore(score, rounds) {
   if (rounds === 0) {
     return "Deck exhausted. No rounds were played.";
@@ -137,7 +142,7 @@ async function play(lines) {
 
     const slot = await askForSlot(lines, roundView, slotCount);
     if (slot === null) {
-      console.log(`\nYou scored ${score} of ${round - 1}. Bye.`);
+      console.log(`\n${quitMessage(score, round - 1)}`);
       return;
     }
 
