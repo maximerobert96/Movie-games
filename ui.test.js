@@ -63,7 +63,7 @@ test("renderRound wraps every line inside the requested width", () => {
   };
 
   for (const width of [40, 60, 100]) {
-    const output = renderRound({ movie, timeline, width, round: 2, score: 1, streak: 1 });
+    const output = renderRound({ movie, timeline, width, round: 2, score: 1 });
     for (const line of output.split("\n")) {
       assert.ok(line.length <= width, `${JSON.stringify(line)} is wider than ${width}`);
     }

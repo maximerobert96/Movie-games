@@ -95,14 +95,13 @@ function renderTimeline({ timeline, width, highlightId = null }) {
 // The turn view: plot summary first, title and year withheld, then the
 // timeline and the input prompt. The returned string ends on the prompt line
 // (no trailing newline) so it can be handed straight to readline.question.
-function renderRound({ movie, timeline, width, round, score, streak }) {
+function renderRound({ movie, timeline, width, round, score }) {
   const w = normalizeWidth(width);
   const lines = [];
 
   const header = [
     Number.isInteger(round) ? `Round ${round}` : null,
     Number.isInteger(score) ? `Score ${score}` : null,
-    Number.isInteger(streak) ? `Streak ${streak}` : null,
   ].filter(Boolean);
   if (header.length > 0) {
     lines.push(header.join("   "));
@@ -213,7 +212,6 @@ function demo() {
       width,
       round: 3,
       score: 2,
-      streak: 1,
     })
   );
 
@@ -250,7 +248,6 @@ function demo() {
       width: 48,
       round: 9,
       score: 5,
-      streak: 0,
     })
   );
 }
