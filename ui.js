@@ -146,33 +146,6 @@ function renderPlot(movie, width) {
   return lines;
 }
 
-// The single-player turn view, kept for the original loop. The returned string
-// ends on the prompt line (no trailing newline) so it can be handed straight
-// to readline.
-function renderRound({ movie, timeline, width, round, score }) {
-  const w = normalizeWidth(width);
-  const lines = [];
-
-  const header = [
-    Number.isInteger(round) ? `Round ${round}` : null,
-    Number.isInteger(score) ? `Score ${score}` : null,
-  ].filter(Boolean);
-  if (header.length > 0) {
-    lines.push(header.join("   "));
-    lines.push("");
-  }
-
-  lines.push(...renderPlot(movie, w));
-  lines.push("");
-  lines.push("Where does it belong on your timeline?");
-  lines.push("");
-  lines.push(renderTimeline({ timeline, width: w }));
-  lines.push("");
-  lines.push(`Your guess (1-${timeline.length + 1}) or "q" to quit: `);
-
-  return lines.join("\n");
-}
-
 // The multiplayer turn view. Title and year stay hidden; the header carries
 // the active player's board and token counts.
 function renderTurn({ player, movie, width, round }) {
@@ -278,30 +251,6 @@ function describePlacement(timeline, movie, width) {
   }
 
   return wrapText(text, width);
-}
-
-// The outcome view. On a correct guess pass the timeline *after* insertion so
-// the new card can be marked; on a wrong guess pass the unchanged timeline.
-function renderResult({ correct, movie, timeline, width }) {
-  const w = normalizeWidth(width);
-  const lines = [];
-
-  if (correct) {
-    lines.push(`Correct!  ${movie.title} (${movie.year})`);
-    lines.push("");
-    lines.push(renderTimeline({ timeline, width: w, highlightId: movie.id }));
-  } else {
-    lines.push(`Not quite.  ${movie.title} (${movie.year})`);
-    lines.push("");
-    const placement = describePlacement(timeline, movie, w - PROSE_INDENT.length);
-    for (const line of placement) {
-      lines.push(`${PROSE_INDENT}${line}`);
-    }
-    lines.push("");
-    lines.push("The card is discarded.");
-  }
-
-  return lines.join("\n");
 }
 
 function pushWrapped(lines, text, width, firstIndent, restIndent) {
@@ -427,6 +376,28 @@ function renderSetupSummary({ match, width }) {
   return lines.join("\n");
 }
 
+// The ranked table shared by the end screen and the quit summary.
+function pushStandings(lines, sorted, width) {
+  for (const [index, entry] of sorted.entries()) {
+    pushWrapped(
+      lines,
+      `${index + 1}. ${entry.name} - ${countLabel(entry.cards, "card")} (${countLabel(entry.tokens, "token")})`,
+      width,
+      PROSE_INDENT,
+      "     "
+    );
+  }
+}
+
+// A quiet table for leaving mid-game. Unlike renderGameOver it announces no
+// result, because there isn't one yet.
+function renderStandings({ match, width }) {
+  const w = normalizeWidth(width);
+  const lines = ["Standings:", ""];
+  pushStandings(lines, standings(match), w);
+  return lines.join("\n");
+}
+
 // End screen for both finish triggers: first to WIN_CARDS (match.winnerId set)
 // or deck exhaustion (standings decide, with tokens as the tiebreak).
 function renderGameOver({ match, width }) {
@@ -467,15 +438,7 @@ function renderGameOver({ match, width }) {
   }
 
   lines.push("");
-  for (const [index, entry] of sorted.entries()) {
-    pushWrapped(
-      lines,
-      `${index + 1}. ${entry.name} - ${countLabel(entry.cards, "card")} (${countLabel(entry.tokens, "token")})`,
-      w,
-      PROSE_INDENT,
-      "     "
-    );
-  }
+  pushStandings(lines, sorted, w);
 
   return lines.join("\n");
 }
@@ -699,12 +662,11 @@ if (require.main === module) {
 
 module.exports = {
   renderTimeline,
-  renderRound,
-  renderResult,
   renderTurn,
   renderContestMenu,
   renderContestBoard,
   renderResolution,
   renderGameOver,
   renderSetupSummary,
+  renderStandings,
 };

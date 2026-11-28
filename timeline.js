@@ -20,6 +20,7 @@ const {
   renderGameOver,
   renderResolution,
   renderSetupSummary,
+  renderStandings,
   renderTurn,
 } = require("./ui.js");
 const { fetchMoviePool } = require("./tmdb.js");
@@ -41,7 +42,11 @@ function currentWidth() {
   return output.columns || 80;
 }
 
-function sayBye() {
+// Prints the current table when a match was already dealt, then signs off.
+function sayBye(match = null) {
+  if (match !== null && Array.isArray(match.players) && match.players.length > 0) {
+    console.log(`\n${renderStandings({ match, width: currentWidth() })}`);
+  }
   console.log("\nBye.");
 }
 
@@ -262,7 +267,7 @@ async function play(lines) {
 
   const start = await nextLine(lines, "\nPress Enter to start. ");
   if (start === null || isQuit(start)) {
-    sayBye();
+    sayBye(match);
     return;
   }
 
@@ -281,21 +286,21 @@ async function play(lines) {
 
     const slot = await askSlot(lines, view, active.timeline.length + 1);
     if (slot === null) {
-      sayBye();
+      sayBye(match);
       return;
     }
     match = setPlacement(match, slot);
 
     const title = await nextLine(lines, "Guess the movie name? (Press Enter to skip): ");
     if (title === null || isQuit(title)) {
-      sayBye();
+      sayBye(match);
       return;
     }
     match = setTitleGuess(match, title);
 
     const contested = await runContests(lines, match);
     if (contested === null) {
-      sayBye();
+      sayBye(match);
       return;
     }
     match = contested;
