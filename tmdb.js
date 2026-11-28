@@ -24,10 +24,11 @@ const TOP_RATED_MIN_VOTE_COUNT = 1000;
 const POOL_SIZE = 25; // only 25 movies will suffice for now
 const TOP_RATED_SHARE = 0.7;
 
-// Each page holds 20 movies. Fetch a few extra pages so filtered candidates
-// can be thrown away without leaving the deck short.
-const TOP_RATED_PAGES = 10;
-const POPULAR_PAGES = 5;
+// Each page holds 20 movies and roughly 70% of them survive the filters.
+// Scale the number of pages to the requested deck size instead of always
+// fetching the same fixed amount.
+const MOVIES_PER_PAGE = 20;
+const FILTER_PASS_RATE = 0.7;
 
 // Only draw from the first 100 pages (2000 movies) of each list. Past that,
 // "top rated" means obscure films with a handful of enthusiastic voters.
@@ -85,6 +86,10 @@ function todayIsoDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function pagesFor(targetCards) {
+  return Math.max(1, Math.ceil(targetCards / (MOVIES_PER_PAGE * FILTER_PASS_RATE)));
+}
+
 function randomPages(count, range) {
   const pages = new Set();
   const wanted = Math.min(count, range);
@@ -119,6 +124,7 @@ function toCard(movie, source) {
   return {
     id: movie.id,
     title: movie.title,
+    originalTitle: movie.original_title ?? movie.title,
     year: Number(movie.release_date.slice(0, 4)),
     overview: movie.overview.trim(),
     voteAverage: movie.vote_average,
@@ -145,17 +151,28 @@ async function discoverMovies(sortBy, pages, extraParams = {}) {
   return responses.flatMap((response) => response.results ?? []);
 }
 
-// Returns a shuffled deck of cards: { id, title, year, overview, voteAverage,
-// voteCount, source }.
+// Returns a shuffled deck of cards: { id, title, originalTitle, year, overview,
+// voteAverage, voteCount, source }.
 async function fetchMoviePool({ size = POOL_SIZE } = {}) {
+  const targetTopRated = Math.round(size * TOP_RATED_SHARE);
+  const targetPopular = size - targetTopRated;
+
   const [topRatedRaw, popularRaw] = await Promise.all([
-    discoverMovies("vote_average.desc", randomPages(TOP_RATED_PAGES, TOP_RATED_PAGE_RANGE), {
-      without_genres: EXCLUDED_GENRES,
-      "vote_count.gte": TOP_RATED_MIN_VOTE_COUNT,
-    }),
-    discoverMovies("popularity.desc", randomPages(POPULAR_PAGES, POPULAR_PAGE_RANGE), {
-      without_genres: EXCLUDED_GENRES,
-    }),
+    discoverMovies(
+      "vote_average.desc",
+      randomPages(pagesFor(targetTopRated), TOP_RATED_PAGE_RANGE),
+      {
+        without_genres: EXCLUDED_GENRES,
+        "vote_count.gte": TOP_RATED_MIN_VOTE_COUNT,
+      }
+    ),
+    discoverMovies(
+      "popularity.desc",
+      randomPages(pagesFor(targetPopular), POPULAR_PAGE_RANGE),
+      {
+        without_genres: EXCLUDED_GENRES,
+      }
+    ),
   ]);
 
   const today = todayIsoDate();
@@ -166,8 +183,7 @@ async function fetchMoviePool({ size = POOL_SIZE } = {}) {
     .filter((movie) => isUsable(movie, today))
     .map((movie) => toCard(movie, "popular"));
 
-  const wantedTopRated = Math.round(size * TOP_RATED_SHARE);
-  const pickedTopRated = shuffle(topRated).slice(0, wantedTopRated);
+  const pickedTopRated = shuffle(topRated).slice(0, targetTopRated);
   const usedIds = new Set(pickedTopRated.map((card) => card.id));
 
   const pickedPopular = shuffle(popular.filter((card) => !usedIds.has(card.id))).slice(
@@ -210,6 +226,7 @@ async function searchMovie(query) {
   return (response.results ?? []).map((movie) => ({
     id: movie.id,
     title: movie.title,
+    originalTitle: movie.original_title ?? movie.title,
     year: movie.release_date ? Number(movie.release_date.slice(0, 4)) : null,
     overview: (movie.overview ?? "").trim(),
     voteAverage: movie.vote_average,

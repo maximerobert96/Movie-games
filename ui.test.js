@@ -8,6 +8,7 @@ const {
   renderResolution,
   renderRound,
   renderResult,
+  renderSetupSummary,
   renderTimeline,
   renderTurn,
 } = require("./ui.js");
@@ -211,6 +212,39 @@ test("taken-slot labels stay inside the requested width", () => {
   }
 });
 
+test("renderSetupSummary lists every player's starting card", () => {
+  const match = {
+    players: [
+      { id: 1, name: "Alice", timeline: [card(2001, "A", 1)] },
+      { id: 2, name: "Bob", timeline: [card(1995, "B", 2)] },
+    ],
+  };
+  const output = renderSetupSummary({ match, width: 80 });
+
+  assert.ok(output.includes("Starting timelines:"));
+  assert.ok(output.includes("1. Alice - 2001 A"));
+  assert.ok(output.includes("2. Bob - 1995 B"));
+});
+
+test("renderSetupSummary keeps long starting cards inside the width", () => {
+  const match = {
+    players: [
+      {
+        id: 1,
+        name: "Bartholomew Montgomery III",
+        timeline: [card(2001, "A Very Long Starting Movie Title", 1)],
+      },
+    ],
+  };
+
+  for (const width of [40, 60]) {
+    const output = renderSetupSummary({ match, width });
+    for (const line of output.split("\n")) {
+      assert.ok(line.length <= width, `${JSON.stringify(line)} is wider than ${width}`);
+    }
+  }
+});
+
 test("renderTurn shows the player, cards, tokens and round but hides the movie", () => {
   const player = {
     name: "Alice",
@@ -258,7 +292,7 @@ test("renderContestMenu numbers only the players who can contest", () => {
   assert.ok(lines.includes("  3 - Eve (1 token)"));
   assert.ok(lines.includes("    - Mallory (already guessed)"));
   assert.ok(!lines.some((line) => /^\s*5\s*-/.test(line)));
-  assert.ok(output.trimEnd().endsWith('Player number (or "q" to quit):'));
+  assert.ok(output.trimEnd().endsWith("Player number (c=cancel, q=quit):"));
 });
 
 test("renderContestMenu truncates long names instead of overflowing", () => {
@@ -289,7 +323,7 @@ test("renderContestBoard repeats the plot and lists only the free slots", () => 
   assert.ok(output.includes("Eve, where does it go?"));
   assert.ok(output.includes("A mysterious plot."));
   assert.ok(output.includes("guessed by Steve"));
-  assert.ok(output.includes('Your guess (1, 2, 4) or "q" to quit:'));
+  assert.ok(output.includes("Your guess (1, 2, 4), c=cancel, q=quit:"));
   assert.ok(!output.includes("2008"), "year leaked during the contest");
 });
 

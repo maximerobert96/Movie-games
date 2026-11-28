@@ -1,19 +1,38 @@
-// Entry point and game loop. A fresh deck is fetched from TMDB at startup,
-// then played through the readline interface.
+// Entry point and multiplayer game loop.
 
 const readline = require("node:readline");
 const { stdin: input, stdout: output } = require("node:process");
 
-const { createDeck, drawCard, insertAt, isCorrectSlot } = require("./game.js");
-const { renderRound, renderResult, renderTimeline } = require("./ui.js");
+const {
+  MAX_PLAYERS,
+  addContest,
+  beginTurn,
+  canPlayerContest,
+  contestMenu,
+  createMatch,
+  resolveTurn,
+  setPlacement,
+  setTitleGuess,
+} = require("./match.js");
+const {
+  renderContestBoard,
+  renderContestMenu,
+  renderGameOver,
+  renderResolution,
+  renderSetupSummary,
+  renderTurn,
+} = require("./ui.js");
 const { fetchMoviePool } = require("./tmdb.js");
 
+const CARDS_PER_PLAYER = 25;
+const CANCEL = Symbol("cancel");
+
 const RULES = [
-  "Read the plot, then type the number of the slot where the movie",
-  "belongs. Title and release year are revealed after you guess.",
-  "",
-  "A correct card joins your timeline; a wrong one is discarded.",
-  "Movies with the same year may go on either side of each other.",
+  "Read the plot, then pick a slot on your own timeline.",
+  "A correct placement adds the card. First to 10 cards wins.",
+  "On your turn you may also guess the title to earn a token.",
+  "Other players can spend a token to contest; the first correct",
+  "guess wins the card. Everyone starts with 2 tokens.",
   "",
   'Type "q" at any prompt to quit.',
 ];
@@ -22,40 +41,13 @@ function currentWidth() {
   return output.columns || 80;
 }
 
-function renderIntro(startingCard) {
-  return [
-    "Movie Timeline",
-    "==============",
-    "",
-    ...RULES,
-    "",
-    "Your starting movie:",
-    "",
-    renderTimeline({ timeline: [startingCard], width: currentWidth() }),
-    "",
-    "Press Enter to start. ",
-  ].join("\n");
-}
-
-function quitMessage(score, rounds) {
-  if (rounds === 0) return "No rounds completed. Bye.";
-  return `You scored ${score} of ${rounds}. Bye.`;
-}
-
-function renderFinalScore(score, rounds) {
-  if (rounds === 0) {
-    return "Deck exhausted. No rounds were played.";
-  }
-  const percent = Math.round((score / rounds) * 100);
-  return ["Deck exhausted.", "", `Final score: ${score} of ${rounds} correct (${percent}%).`].join(
-    "\n"
-  );
+function sayBye() {
+  console.log("\nBye.");
 }
 
 // Writes the prompt and waits for one line. Reading through the interface's
-// async iterator (instead of rl.question) means lines typed or pasted while
-// the screen is rendering stay queued instead of being dropped. Returns null
-// on EOF (Ctrl+D).
+// async iterator keeps input typed while the screen renders queued instead of
+// dropping it. Returns null on EOF (Ctrl+D).
 async function nextLine(lines, prompt) {
   output.write(prompt);
   const { value, done } = await lines.next();
@@ -67,11 +59,53 @@ function isQuit(answer) {
   return normalized === "q" || normalized === "quit";
 }
 
-// Asks until the answer is a valid slot or a quit command. The whole round
-// view doubles as the first prompt; retries get a short prompt instead of
-// reprinting the plot and timeline.
-async function askForSlot(lines, renderedRound, slotCount) {
-  let prompt = renderedRound;
+function renderIntro() {
+  return ["Movie Timeline", "==============", "", ...RULES].join("\n");
+}
+
+async function askCount(lines) {
+  for (;;) {
+    const answer = await nextLine(lines, `\nHow many players? (1-${MAX_PLAYERS}): `);
+    if (answer === null || isQuit(answer)) return null;
+
+    const count = Number(answer.trim());
+    if (Number.isInteger(count) && count >= 1 && count <= MAX_PLAYERS) {
+      return count;
+    }
+
+    console.log(`\nPlease enter a whole number from 1 to ${MAX_PLAYERS}.`);
+  }
+}
+
+async function askNames(lines, count) {
+  const names = [];
+
+  for (let index = 1; index <= count; index++) {
+    const answer = await nextLine(lines, `Player ${index} name: `);
+    if (answer === null || isQuit(answer)) return null;
+
+    const name = answer.trim();
+    names.push(name === "" ? `Player ${index}` : name);
+  }
+
+  return names;
+}
+
+// One free retry covers transient network blips and TMDB hiccups.
+async function loadPool(size) {
+  console.log(`\nShuffling ${size} cards from TMDB...\n`);
+
+  try {
+    return await fetchMoviePool({ size });
+  } catch (err) {
+    console.log(`Deck fetch failed (${err.message}). Retrying once...\n`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return fetchMoviePool({ size });
+  }
+}
+
+async function askSlot(lines, view, slotCount) {
+  let prompt = view;
 
   for (;;) {
     const answer = await nextLine(lines, prompt);
@@ -85,77 +119,193 @@ async function askForSlot(lines, renderedRound, slotCount) {
   }
 }
 
-// One retry covers transient network blips and TMDB hiccups without making a
-// broken token feel like a hang.
-async function loadPool() {
-  try {
-    return await fetchMoviePool();
-  } catch (err) {
-    console.log(`Deck fetch failed (${err.message}). Retrying once...\n`);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    return fetchMoviePool();
+// Returns a player id, CANCEL, or null for quit/EOF. Enter and "c" both back
+// out of the contest before any token is spent.
+async function askContester(lines, match, menu) {
+  let prompt = renderContestMenu({ entries: menu.entries, width: currentWidth() });
+
+  for (;;) {
+    const answer = await nextLine(lines, prompt);
+    if (answer === null || isQuit(answer)) return null;
+
+    const trimmed = answer.trim().toLowerCase();
+    if (trimmed === "" || trimmed === "c") return CANCEL;
+
+    const playerId = Number(trimmed);
+    if (Number.isInteger(playerId) && canPlayerContest(match, playerId)) {
+      return playerId;
+    }
+
+    console.log("\nPick one of the numbered players, c=cancel, q=quit.");
+    prompt = "Player number (c=cancel, q=quit): ";
+  }
+}
+
+// Returns a slot, CANCEL, or null for quit/EOF. Cancelling here also spends
+// nothing, so the same player could come back later in this turn.
+async function askContestSlot(lines, match, active, contester, slots, takenSlots) {
+  let prompt = renderContestBoard({
+    playerName: contester.name,
+    movie: match.turn.movie,
+    timeline: active.timeline,
+    width: currentWidth(),
+    slots,
+    takenSlots,
+  });
+
+  for (;;) {
+    const answer = await nextLine(lines, prompt);
+    if (answer === null || isQuit(answer)) return null;
+
+    const trimmed = answer.trim().toLowerCase();
+    if (trimmed === "" || trimmed === "c") return CANCEL;
+
+    const slot = Number(trimmed);
+    if (Number.isInteger(slot) && slots.includes(slot)) return slot;
+
+    console.log(`\nPick one of these slots: ${slots.join(", ")}. c=cancel.`);
+    prompt = `Your guess (${slots.join(", ")}), c=cancel, q=quit: `;
+  }
+}
+
+function takenSlotLabels(match, active) {
+  const labels = {};
+  labels[match.turn.slot] = `guessed by ${active.name}`;
+
+  for (const contest of match.turn.contests) {
+    const player = match.players.find((candidate) => candidate.id === contest.playerId);
+    labels[contest.slot] = `guessed by ${player.name}`;
+  }
+
+  return labels;
+}
+
+// The contest loop. Returns the updated match, or null when the player quits.
+async function runContests(lines, match) {
+  for (;;) {
+    const menu = contestMenu(match);
+    const anyoneCanContest = menu.entries.some((entry) => entry.eligible);
+    if (menu.slots.length === 0 || !anyoneCanContest) return match;
+
+    const active = match.players.find((player) => player.id === match.turn.playerId);
+    const answer = await nextLine(
+      lines,
+      `\nDoes anyone want to contest ${active.name}'s guess? (y/N): `
+    );
+    if (answer === null || isQuit(answer)) return null;
+
+    const wants = answer.trim().toLowerCase();
+    if (wants !== "y" && wants !== "yes") return match;
+
+    const chosen = await askContester(lines, match, menu);
+    if (chosen === null) return null;
+    if (chosen === CANCEL) {
+      console.log("\nContest canceled. No token spent.");
+      continue;
+    }
+
+    const contester = match.players.find((player) => player.id === chosen);
+    const slot = await askContestSlot(
+      lines,
+      match,
+      active,
+      contester,
+      menu.slots,
+      takenSlotLabels(match, active)
+    );
+    if (slot === null) return null;
+    if (slot === CANCEL) {
+      console.log(`\n${contester.name} backs out. No token spent.`);
+      continue;
+    }
+
+    match = addContest(match, chosen, slot);
   }
 }
 
 async function play(lines) {
-  console.log("Shuffling a fresh deck from TMDB...\n");
+  console.log(renderIntro());
 
+  const playerCount = await askCount(lines);
+  if (playerCount === null) {
+    sayBye();
+    return;
+  }
+
+  const names = await askNames(lines, playerCount);
+  if (names === null) {
+    sayBye();
+    return;
+  }
+
+  const deckSize = CARDS_PER_PLAYER * playerCount;
   let pool;
   try {
-    pool = await loadPool();
+    pool = await loadPool(deckSize);
   } catch (err) {
-    console.error(`Could not build the deck: ${err.message}`);
+    console.error(`\nCould not build the deck: ${err.message}`);
     console.error("Check API_READ_ACCESS_TOKEN in .env and your connection, then try again.");
     process.exitCode = 1;
     return;
   }
 
-  if (pool.length < 2) {
-    console.error(`TMDB returned only ${pool.length} usable movie(s). Try again in a moment.`);
+  if (pool.length < playerCount + 1) {
+    console.error(
+      `\nTMDB returned only ${pool.length} usable movie(s), not enough for ${playerCount} player(s). Try again in a moment.`
+    );
     process.exitCode = 1;
     return;
   }
 
-  const deck = createDeck(pool);
-  const startingCard = drawCard(deck);
+  let match = createMatch({ names, deck: pool });
+  console.log(`\n${renderSetupSummary({ match, width: currentWidth() })}`);
 
-  const start = await nextLine(lines, renderIntro(startingCard));
+  const start = await nextLine(lines, "\nPress Enter to start. ");
   if (start === null || isQuit(start)) {
-    console.log("\nBye.");
+    sayBye();
     return;
   }
 
-  let timeline = [startingCard];
-  let score = 0;
-  let round = 0;
+  while (!match.finished) {
+    const next = beginTurn(match);
+    if (next === null) break;
+    match = next;
 
-  for (let card = drawCard(deck); card !== null; card = drawCard(deck)) {
-    round++;
-    const slotCount = timeline.length + 1;
-    const roundView = renderRound({
-      movie: card,
-      timeline,
+    const active = match.players[match.turnIndex];
+    const view = renderTurn({
+      player: active,
+      movie: match.turn.movie,
       width: currentWidth(),
-      round,
-      score,
+      round: match.round,
     });
 
-    const slot = await askForSlot(lines, roundView, slotCount);
+    const slot = await askSlot(lines, view, active.timeline.length + 1);
     if (slot === null) {
-      console.log(`\n${quitMessage(score, round - 1)}`);
+      sayBye();
       return;
     }
+    match = setPlacement(match, slot);
 
-    const correct = isCorrectSlot(timeline, slot, card);
-    if (correct) {
-      timeline = insertAt(timeline, slot, card);
-      score++;
+    const title = await nextLine(lines, "Guess the movie name? (Press Enter to skip): ");
+    if (title === null || isQuit(title)) {
+      sayBye();
+      return;
     }
+    match = setTitleGuess(match, title);
 
-    console.log(`\n${renderResult({ correct, movie: card, timeline, width: currentWidth() })}\n`);
+    const contested = await runContests(lines, match);
+    if (contested === null) {
+      sayBye();
+      return;
+    }
+    match = contested;
+
+    const { match: resolved, outcome } = resolveTurn(match);
+    match = resolved;
+    console.log(`\n${renderResolution({ match, outcome, width: currentWidth() })}\n`);
   }
 
-  console.log(`\n${renderFinalScore(score, round)}\n`);
+  console.log(`${renderGameOver({ match, width: currentWidth() })}\n`);
 }
 
 async function main() {

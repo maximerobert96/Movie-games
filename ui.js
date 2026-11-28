@@ -230,7 +230,7 @@ function renderContestMenu({ entries, width }) {
   }
 
   lines.push("");
-  lines.push('Player number (or "q" to quit): ');
+  lines.push("Player number (c=cancel, q=quit): ");
   return lines.join("\n");
 }
 
@@ -252,7 +252,7 @@ function renderContestBoard({
   lines.push("");
   lines.push(renderTimeline({ timeline, width: w, takenSlots }));
   lines.push("");
-  lines.push(`Your guess (${slots.join(", ")}) or "q" to quit: `);
+  lines.push(`Your guess (${slots.join(", ")}), c=cancel, q=quit: `);
 
   return lines.join("\n");
 }
@@ -405,6 +405,26 @@ function formatNameList(names) {
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+// The table before play begins: every player's number, name, and starting
+// movie. The starting cards are public information.
+function renderSetupSummary({ match, width }) {
+  const w = normalizeWidth(width);
+  const lines = ["Starting timelines:", ""];
+
+  for (const player of match.players) {
+    const movie = player.timeline[0];
+    pushWrapped(
+      lines,
+      `${player.id}. ${player.name} - ${movie.year}  ${movie.title}`,
+      w,
+      PROSE_INDENT,
+      "     "
+    );
+  }
+
+  return lines.join("\n");
 }
 
 // End screen for both finish triggers: first to WIN_CARDS (match.winnerId set)
@@ -611,6 +631,20 @@ function demo() {
     console.log(`\n${"=".repeat(width)}\n${title}\n${"=".repeat(width)}\n`);
   }
 
+  section("Setup summary");
+  console.log(
+    renderSetupSummary({
+      match: {
+        players: [
+          { id: 1, name: "Alice", timeline: [demoCard(1, 2001, "Harry Potter and the Sorcerer's Stone")] },
+          { id: 2, name: "Bob", timeline: [demoCard(2, 1995, "Toy Story")] },
+          { id: 3, name: "Eve", timeline: [demoCard(3, 2010, "Inception")] },
+        ],
+      },
+      width,
+    })
+  );
+
   section(`Turn view (width ${width})`);
   console.log(renderTurn({ player: DEMO_PLAYER, movie: DEMO_MOVIE, width, round: 4 }));
 
@@ -672,4 +706,5 @@ module.exports = {
   renderContestBoard,
   renderResolution,
   renderGameOver,
+  renderSetupSummary,
 };
